@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ボード文字解析ツール（Gemini AI完全連動版）</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 15px; background: #f0f2f5; color: #333; }
+    .container { max-width: 650px; margin: auto; background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+    .section { margin-bottom: 15px; padding: 12px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; }
+    label { font-weight: bold; display: block; margin-bottom: 6px; font-size: 14px; }
+    .inputs-grid { display: flex; gap: 6px; flex-wrap: wrap; }
+    input[type="number"], input[type="text"] { padding: 8px; font-size: 16px; border: 1px solid #ccc; border-radius: 6px; }
+    input[type="number"] { width: 60px; text-align: center; font-weight: bold; }
+    input[type="text"] { width: 100%; box-sizing: border-box; }
+    button { width: 100%; padding: 14px; font-size: 16px; font-weight: bold; background-color: #007aff; color: white; border: none; border-radius: 8px; cursor: pointer; }
+    button:disabled { background-color: #a0c7ff; }
+    .status { margin-top: 10px; font-size: 14px; font-weight: bold; color: #007aff; text-align: center; }
+    #results { margin-top: 15px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 15px; }
+    th, td { border: 1px solid #dee2e6; padding: 8px; text-align: center; }
+    th { background: #e9ecef; font-weight: 600; }
+    .found { color: #28a745; font-weight: bold; font-size: 20px; }
+    .not-found { color: #dc3545; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h2 style="margin-top:0; font-size: 18px; text-align: center;">✨ ボード文字解析（Gemini AI直接連動）</h2>
+
+  <!-- Gemini API Key -->
+  <div class="section">
+    <label>Gemini API Key:</label>
+    <input type="text" id="apiKey" placeholder="AIキーを入力（Google AI Studioで無料取得可能）">
+  </div>
+
+  <!-- 1. 検索数字入力欄 -->
+  <div class="section">
+    <label>探す3桁の数字（最大5つ）:</label>
+    <div class="inputs-grid">
+      <input type="number" id="num1" placeholder="360" min="0" max="999">
+      <input type="number" id="num2" placeholder="194" min="0" max="999">
+      <input type="number" id="num3" placeholder="081" min="0" max="999">
+      <input type="number" id="num4" placeholder="392" min="0" max="999">
+      <input type="number" id="num5" placeholder="000" min="0" max="999">
+    </div>
+  </div>
+
+  <!-- 2. 画像添付欄 -->
+  <div class="section">
+    <label>画像を添付（最大10枚）:</label>
+    <input type="file" id="imageInput" accept="image/*" multiple>
+  </div>
+
+  <button id="processBtn" onclick="processImages()">Gemini AIで解析開始</button>
+  <div class="status" id="statusText"></div>
+
+  <!-- 3. 結果表示 -->
+  <div id="results"></div>
+</div>
+
+<script>
+  async function processImages() {
+    const apiKey = document.getElementById('apiKey').value.trim();
+    if (!apiKey) {
+      alert('Gemini API Keyを入力してください。');
+      return;
+    }
+
+    const btn = document.getElementById('processBtn');
+    const statusText = document.getElementById('statusText');
+    const resultsDiv = document.getElementById('results');
+
+    const targetNumbers = [
+      document.getElementById('num1').value,
+      document.getElementById('num2').value,
+      document.getElementById('num3').value,
+      document.getElementById('num4').value,
+      document.getElementById('num5').value
+    ].filter(v => v !== '')
+     .map(n => n.toString().padStart(3, '0'));
+
+    if (targetNumbers.length === 0) {
+      alert('探す3桁の数字を入力してください。');
+      return;
+    }
+
+    const fileInput = document.getElementById('imageInput');
+    const files = Array.from(fileInput.files).slice(0, 10);
+
+    if (files.length === 0) {
+      alert('写真を添付してください。');
+      return;
+    }
+
+    btn.disabled = true;
+    resultsDiv.innerHTML = '';
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      statusText.innerText = `⏳ 画像 ${i + 1}/${files.length} (${file.name}) をGemini AIが解析中...`;
+
+      try {
+        const base64Image = await fileToBase64(file);
+        const aiResult = await callGeminiAPI(apiKey, base64Image, targetNumbers);
+        appendResultTable(file.name, aiResult);
+      } catch (err) {
+        console.error(err);
+        alert(`画像 ${file.name} の解析に失敗しました。APIキーまたはネットワークを確認してください。`);
+      }
+    }
+
+    statusText.innerText = '✅ すべてのGemini AI解析が完了しました！';
+    btn.disabled = false;
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result.split(',')[1]);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function callGeminiAPI(apiKey, base64Data, targets) {
+    const prompt = `この画像の中から、以下の3桁の数字を探し、その数字の枠の真下（枠内中央）にある英大文字アルファベット1文字を特定してください。
+指定の数字: ${targets.join(', ')}
+
+出力は必ず以下のJSON形式のみで返してください（他の説明テキストは一切不要）:
+[
+  {"target": "360", "letter": "T"},
+  {"target": "194", "letter": "E"}
+]
+※指定数字が存在しない場合は letter に "未検出" と記述してください。`;
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: "image/jpeg", data: base64Data } }
+          ]
+        }]
+      })
+    });
+
+    const data = await response.json();
+    const rawText = data.candidates[0].content.parts[0].text;
+    
+    // JSON部分のみ抽出
+    const jsonMatch = rawText.match(/\[.*\]/s);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    throw new Error('解析結果のフォーマットエラー');
+  }
+
+  function appendResultTable(fileName, results) {
+    const resultsDiv = document.getElementById('results');
+    let html = `<div class="section"><h4 style="margin:0 0 8px 0; font-size:15px;">📷 ${fileName}</h4><table><tr><th>3桁数字</th><th>真下の文字</th></tr>`;
+    
+    results.forEach(res => {
+      const isFound = res.letter !== '未検出';
+      html += `<tr>
+        <td><strong>${res.target}</strong></td>
+        <td class="${isFound ? 'found' : 'not-found'}">${res.letter}</td>
+      </tr>`;
+    });
+    
+    html += '</table></div>';
+    resultsDiv.insertAdjacentHTML('beforeend', html);
+  }
+</script>
+
+</body>
+</html>
